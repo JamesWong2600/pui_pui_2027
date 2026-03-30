@@ -1,284 +1,321 @@
-const { Client, GatewayIntentBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, Events } = require('discord.js');
-const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });
+const { Client, GatewayIntentBits, Events, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const client = new Client({ 
+    intents: [
+        GatewayIntentBits.Guilds, 
+        GatewayIntentBits.GuildMessages, 
+        GatewayIntentBits.MessageContent
+    ] 
+});
 require('dotenv').config();
 
-// 導入寵物資料庫
-const petDB = require('./petData.js');
-
+// 導入模組
+const petDB = require('./database/petData');
+const config = require('./config');
+const { handleButtonInteraction } = require('./handlers/buttonHandler');
+const { showAdoptionOptions } = require('./handlers/adoptionHandler');
+const NameModal = require('./utils/nameModal');
 // 當機器人準備就緒
 client.once(Events.ClientReady, async () => {
     console.log(`✅ 登入成功！機器人名稱：${client.user.tag}`);
-    console.log(`📊 目前可領養數量：${petDB.getAvailableCount()} 隻毛孩`);
+    console.log(`📊 寵物系統統計：`);
+    const stats = petDB.getStatistics();
+    console.log(`   - 總領養數：${stats.totalAdoptions}`);
+    console.log(`   - 活躍寵物：${stats.activePets}`);
+    console.log(`   - 可領養種類：${stats.availableAnimals}`);
+    console.log(`⚙️ 使用配置版本：${config.bot.version}`);
+    console.log('\n💡 可用指令：');
+    console.log('   !adopt - 領養寵物');
+    console.log('   !pet - 查看寵物狀態');
+    console.log('   !feed - 餵食寵物');
+    console.log('   !play - 陪寵物玩耍');
+    console.log('   !rename <名字> - 重新命名寵物');
+    console.log('   !stats - 查看伺服器統計');
+});
+
+// 處理訊息指令
+client.on(Events.MessageCreate, async message => {
+    // 忽略機器人自己的訊息
+    if (message.author.bot) return;
+
+    // ========== 領養系統 ==========
     
-    // 發送領養板子 (請替換為實際頻道ID)
-    const channel = await client.channels.fetch('123456789012345678'); // 替換為您的頻道ID
-    if (channel) {
-        await sendAdoptionBoard(channel);
+    // 領養寵物
+    if (message.content === '!adopt') {
+        // 檢查是否已經有寵物
+        if (petDB.hasUserPet(message.author.id)) {
+            const currentPet = petDB.getUserPet(message.author.id);
+            const embed = new EmbedBuilder()
+                .setTitle('❌ 您已經有寵物了！')
+                .setDescription(`您已經領養了 **${currentPet.petName}** ${currentPet.emoji}\n\n每位玩家只能擁有一隻寵物。`)
+                .setColor(config.colors.error)
+                .addFields(
+                    { name: '寵物名稱', value: currentPet.petName, inline: true },
+                    { name: '種類', value: currentPet.animalName, inline: true },
+                    { name: '等級', value: `${currentPet.level} 級`, inline: true }
+                )
+                .setFooter({ text: '使用 !pet 查看詳細狀態' });
+            
+            await message.reply({ embeds: [embed] });
+            return;
+        }
+        
+        await showAdoptionOptions(message, petDB);
+        return;
+    }
+    
+    // 查看寵物狀態
+    if (message.content === '!pet') {
+        const status = petDB.getPetStatus(message.author.id);
+        
+        if (!status) {
+            const embed = new EmbedBuilder()
+                .setTitle('🐾 您還沒有寵物')
+                .setDescription('使用 `!adopt` 指令來領養一隻可愛的寵物吧！')
+                .setColor(config.colors.warning)
+                .setFooter({ text: '領養代替購買，給牠們一個溫暖的家' });
+            
+            await message.reply({ embeds: [embed] });
+            return;
+        }
+        
+        const animal = petDB.getAnimalById(status.pet.animalType);
+        const nextLevelExp = status.nextLevelExp;
+        
+        const embed = new EmbedBuilder()
+            .setTitle(`${status.pet.emoji} ${status.pet.petName} 的狀態`)
+            .setColor(config.colors.info)
+            .setThumbnail(animal?.image || config.thumbs.defaultPet)
+            .addFields(
+                { 
+                    name: '📋 基本資訊', 
+                    value: `**種類：** ${status.pet.animalName}\n**等級：** ${status.pet.level} 級\n**經驗：** ${status.pet.exp}/${status.pet.level * 100}\n**進度：** ${Math.floor((status.pet.exp / (status.pet.level * 100)) * 100)}%`,
+                    inline: false 
+                },
+                { 
+                    name: '😊 心情狀態', 
+                    value: `**快樂度：** ${status.pet.happiness}/100 (${status.happinessStatus})\n**飢餓度：** ${status.pet.hunger}/100 (${status.hungerStatus})`,
+                    inline: false 
+                },
+                { 
+                    name: '📅 領養時間', 
+                    value: `<t:${Math.floor(new Date(status.pet.adoptedAt).getTime() / 1000)}:R>`,
+                    inline: false 
+                }
+            )
+            .setFooter({ text: '記得定時餵食和陪伴寵物喔！' });
+        
+        // 添加升級進度條
+        if (nextLevelExp > 0) {
+            const progressBar = createProgressBar(status.pet.exp, status.pet.level * 100, 10);
+            embed.addFields({
+                name: '📈 升級進度',
+                value: `${progressBar} ${status.pet.exp}/${status.pet.level * 100}`,
+                inline: false
+            });
+        }
+        
+        await message.reply({ embeds: [embed] });
+        return;
+    }
+    
+    // 餵食寵物
+    if (message.content === '!feed') {
+        const result = petDB.feedPet(message.author.id);
+        
+        if (!result.success) {
+            const embed = new EmbedBuilder()
+                .setTitle('❌ 餵食失敗')
+                .setDescription('您還沒有寵物！使用 `!adopt` 領養一隻寵物吧！')
+                .setColor(config.colors.error);
+            
+            await message.reply({ embeds: [embed] });
+            return;
+        }
+        
+        const embed = new EmbedBuilder()
+            .setTitle('🍖 餵食成功！')
+            .setDescription(`您餵食了 **${result.pet.petName}** ${result.pet.emoji}`)
+            .setColor(config.colors.success)
+            .addFields(
+                { name: '🍽️ 飢餓度', value: `-${result.hungerReduced}`, inline: true },
+                { name: '😊 快樂度', value: `+${result.happinessIncreased}`, inline: true },
+                { name: '⭐ 經驗值', value: `+${result.expGained}`, inline: true }
+            );
+        
+        if (result.leveledUp) {
+            embed.addFields({ 
+                name: '🎉 升級啦！ 🎉', 
+                value: `恭喜 **${result.pet.petName}** 升到 **${result.pet.level} 級**！`, 
+                inline: false 
+            });
+        }
+        
+        await message.reply({ embeds: [embed] });
+        return;
+    }
+    
+    // 陪寵物玩耍
+    if (message.content === '!play') {
+        const result = petDB.playWithPet(message.author.id);
+        
+        if (!result.success) {
+            const embed = new EmbedBuilder()
+                .setTitle('❌ 玩耍失敗')
+                .setDescription('您還沒有寵物！使用 `!adopt` 領養一隻寵物吧！')
+                .setColor(config.colors.error);
+            
+            await message.reply({ embeds: [embed] });
+            return;
+        }
+        
+        const embed = new EmbedBuilder()
+            .setTitle('🎾 玩耍成功！')
+            .setDescription(`您和 **${result.pet.petName}** ${result.pet.emoji} 玩了遊戲！`)
+            .setColor(config.colors.success)
+            .addFields(
+                { name: '😊 快樂度', value: `+${result.happinessIncreased}`, inline: true },
+                { name: '🍽️ 飢餓度', value: `+${result.hungerIncreased}`, inline: true },
+                { name: '⭐ 經驗值', value: `+${result.expGained}`, inline: true }
+            );
+        
+        if (result.leveledUp) {
+            embed.addFields({ 
+                name: '🎉 升級啦！ 🎉', 
+                value: `恭喜 **${result.pet.petName}** 升到 **${result.pet.level} 級**！`, 
+                inline: false 
+            });
+        }
+        
+        await message.reply({ embeds: [embed] });
+        return;
+    }
+    
+    // 重新命名寵物
+    if (message.content.startsWith('!rename ')) {
+        const newName = message.content.slice(8).trim();
+        
+        if (!newName) {
+            const embed = new EmbedBuilder()
+                .setTitle('❌ 改名失敗')
+                .setDescription('請輸入新名字！\n範例：`!rename 旺財`')
+                .setColor(config.colors.error);
+            
+            await message.reply({ embeds: [embed] });
+            return;
+        }
+        
+        if (newName.length > 20) {
+            const embed = new EmbedBuilder()
+                .setTitle('❌ 改名失敗')
+                .setDescription('寵物名稱不能超過20個字！')
+                .setColor(config.colors.error);
+            
+            await message.reply({ embeds: [embed] });
+            return;
+        }
+        
+        const result = petDB.renamePet(message.author.id, newName);
+        
+        if (!result.success) {
+            const embed = new EmbedBuilder()
+                .setTitle('❌ 改名失敗')
+                .setDescription('您還沒有寵物！使用 `!adopt` 領養一隻寵物吧！')
+                .setColor(config.colors.error);
+            
+            await message.reply({ embeds: [embed] });
+            return;
+        }
+        
+        const embed = new EmbedBuilder()
+            .setTitle('✅ 改名成功！')
+            .setDescription(`您的寵物已改名為 **${newName}** ${result.pet.emoji}`)
+            .setColor(config.colors.success);
+        
+        await message.reply({ embeds: [embed] });
+        return;
+    }
+    
+    // 查看伺服器統計
+    if (message.content === '!stats') {
+        const stats = petDB.getStatistics();
+        const userPets = petDB.userPets.userPets;
+        
+        // 計算等級分布
+        const levelDistribution = {};
+        userPets.forEach(pet => {
+            const level = pet.level;
+            levelDistribution[level] = (levelDistribution[level] || 0) + 1;
+        });
+        
+        const embed = new EmbedBuilder()
+            .setTitle('📊 寵物領養中心統計')
+            .setColor(config.colors.info)
+            .addFields(
+                { name: '🐾 總領養數', value: `${stats.totalAdoptions} 次`, inline: true },
+                { name: '🏠 活躍寵物', value: `${stats.activePets} 隻`, inline: true },
+                { name: '🦊 可領養種類', value: `${stats.availableAnimals} 種`, inline: true },
+                { name: '📈 等級分布', value: formatLevelDistribution(levelDistribution), inline: false }
+            )
+            .setFooter({ text: '快來領養你的第一隻寵物吧！' })
+            .setTimestamp();
+        
+        await message.reply({ embeds: [embed] });
+        return;
+    }
+    
+    // 幫助指令
+    if (message.content === '!help') {
+        const embed = new EmbedBuilder()
+            .setTitle('🐾 寵物領養機器人 - 指令列表')
+            .setDescription('歡迎來到寵物領養中心！以下是所有可用指令：')
+            .setColor(config.colors.primary)
+            .addFields(
+                { name: '🎮 基本指令', value: '`!adopt` - 領養新寵物\n`!pet` - 查看寵物狀態\n`!rename <名字>` - 重新命名寵物', inline: false },
+                { name: '🍖 互動指令', value: '`!feed` - 餵食寵物\n`!play` - 陪寵物玩耍', inline: false },
+                { name: '📊 資訊指令', value: '`!stats` - 查看伺服器統計\n`!help` - 顯示此幫助訊息', inline: false },
+                { name: '💡 小提示', value: '定期餵食和玩耍可以提升寵物等級！寵物餓太久會不開心喔～', inline: false }
+            )
+            .setFooter({ text: '好好照顧你的毛小孩吧！' });
+        
+        await message.reply({ embeds: [embed] });
+        return;
     }
 });
 
-// 發送領養板子的函數
-async function sendAdoptionBoard(channel) {
-    const embed = new EmbedBuilder()
-        .setTitle('🐾 寵物領養中心 🐾')
-        .setDescription('歡迎來到寵物領養中心！點擊下方按鈕查看可領養的寵物，給牠們一個溫暖的家。')
-        .setColor(0x00AE86)
-        .setThumbnail('https://example.com/pet-logo.png')
-        .addFields(
-            { name: '📌 領養流程', value: '1️⃣ 點擊「查看寵物」按鈕\n2️⃣ 瀏覽可領養的毛孩\n3️⃣ 點擊「領養」按鈕完成領養', inline: false },
-            { name: '🏠 目前可領養數量', value: `${petDB.getAvailableCount()} 隻毛孩`, inline: true },
-            { name: '❤️ 已找到家庭', value: `${petDB.getAdoptedCount()} 隻毛孩`, inline: true }
-        )
-        .setFooter({ text: '請深思熟慮後再領養，給牠們一輩子的承諾' })
-        .setTimestamp();
-
-    const row = new ActionRowBuilder()
-        .addComponents(
-            new ButtonBuilder()
-                .setCustomId('view_pets')
-                .setLabel('🐶 查看可領養寵物')
-                .setStyle(ButtonStyle.Primary),
-            new ButtonBuilder()
-                .setCustomId('adoption_info')
-                .setLabel('📋 領養須知')
-                .setStyle(ButtonStyle.Secondary)
-        );
-
-    await channel.send({ embeds: [embed], components: [row] });
+// 輔助函數：創建進度條
+function createProgressBar(current, max, length = 10) {
+    const percentage = current / max;
+    const filledLength = Math.floor(percentage * length);
+    const emptyLength = length - filledLength;
+    
+    const filled = '█'.repeat(filledLength);
+    const empty = '░'.repeat(emptyLength);
+    
+    return `${filled}${empty}`;
 }
 
-// 生成寵物列表頁面 (分頁功能)
-async function generatePetListEmbed(page = 0) {
-    const availablePets = petDB.getAvailablePets();
-    const itemsPerPage = 2;
-    const totalPages = Math.ceil(availablePets.length / itemsPerPage);
-    
-    if (availablePets.length === 0) {
-        const embed = new EmbedBuilder()
-            .setTitle('😢 目前沒有可領養的寵物')
-            .setDescription('目前沒有毛孩等待領養，請稍後再回來看看！')
-            .setColor(0xFFA500);
-        return { embed, components: [], totalPages: 0 };
+// 輔助函數：格式化等級分布
+function formatLevelDistribution(distribution) {
+    if (Object.keys(distribution).length === 0) {
+        return '暫無寵物資料';
     }
     
-    const start = page * itemsPerPage;
-    const end = start + itemsPerPage;
-    const pagePets = availablePets.slice(start, end);
-    
-    const embed = new EmbedBuilder()
-        .setTitle('🐕 可領養寵物列表 🐈')
-        .setDescription(`請選擇您想領養的毛孩 (第 ${page + 1}/${totalPages} 頁)`)
-        .setColor(0x00AE86);
-    
-    // 添加寵物到嵌入訊息
-    pagePets.forEach(pet => {
-        embed.addFields({
-            name: `${pet.name} (${pet.type})`,
-            value: `**年齡：** ${pet.age}\n**介紹：** ${pet.description}\n**ID：** \`${pet.id}\``,
-            inline: false
-        });
-    });
-    
-    // 創建按鈕行
-    const components = [];
-    
-    // 寵物選擇按鈕 (每個寵物一個按鈕)
-    const petRow = new ActionRowBuilder();
-    pagePets.forEach(pet => {
-        petRow.addComponents(
-            new ButtonBuilder()
-                .setCustomId(`adopt_${pet.id}`)
-                .setLabel(`領養 ${pet.name}`)
-                .setStyle(ButtonStyle.Success)
-        );
-    });
-    components.push(petRow);
-    
-    // 分頁控制按鈕
-    const navRow = new ActionRowBuilder();
-    if (page > 0) {
-        navRow.addComponents(
-            new ButtonBuilder()
-                .setCustomId(`petlist_prev_${page}`)
-                .setLabel('◀ 上一頁')
-                .setStyle(ButtonStyle.Secondary)
-        );
-    }
-    if (page < totalPages - 1) {
-        navRow.addComponents(
-            new ButtonBuilder()
-                .setCustomId(`petlist_next_${page}`)
-                .setLabel('下一頁 ▶')
-                .setStyle(ButtonStyle.Secondary)
-        );
-    }
-    navRow.addComponents(
-        new ButtonBuilder()
-            .setCustomId('back_to_main')
-            .setLabel('🏠 返回主選單')
-            .setStyle(ButtonStyle.Danger)
-    );
-    components.push(navRow);
-    
-    return { embed, components, totalPages };
+    const sortedLevels = Object.keys(distribution).sort((a, b) => a - b);
+    return sortedLevels.map(level => `Lv.${level}：${distribution[level]} 隻`).join('\n');
 }
 
-// 生成領養須知嵌入訊息
-function getAdoptionInfoEmbed() {
-    return new EmbedBuilder()
-        .setTitle('📋 領養須知')
-        .setDescription('感謝您願意給毛孩一個溫暖的家！請仔細閱讀以下事項：')
-        .setColor(0xFFA500)
-        .addFields(
-            { name: '1️⃣ 年滿18歲', value: '領養人需年滿18歲，並攜帶身分證件辦理登記。', inline: false },
-            { name: '2️⃣ 環境評估', value: '需提供適合寵物生活的環境，貓狗需有足夠活動空間。', inline: false },
-            { name: '3️⃣ 經濟能力', value: '寵物醫療、飼料、用品等開銷請自行評估負擔能力。', inline: false },
-            { name: '4️⃣ 不棄養承諾', value: '領養後不得隨意棄養，如有困難請聯繫中心協助。', inline: false },
-            { name: '5️⃣ 後續追蹤', value: '中心將進行不定期的追蹤訪問，確保寵物獲得良好照顧。', inline: false }
-        )
-        .setFooter({ text: '領養代替購買，給牠們一個機會' });
-}
-
-// 互動事件處理
+// 處理 Modal 提交
 client.on(Events.InteractionCreate, async interaction => {
+    // 處理命名 Modal
+    if (interaction.isModalSubmit() && interaction.customId === 'pet_name_modal') {
+        await NameModal.handleNameSubmit(interaction, petDB);
+        return;
+    }
+    
+    // 處理按鈕互動
     if (!interaction.isButton()) return;
-    
-    const customId = interaction.customId;
-    
-    // 主選單按鈕處理
-    if (customId === 'view_pets') {
-        await interaction.deferUpdate();
-        const { embed, components } = await generatePetListEmbed(0);
-        await interaction.editReply({ embeds: [embed], components });
-    }
-    else if (customId === 'adoption_info') {
-        await interaction.deferUpdate();
-        const infoEmbed = getAdoptionInfoEmbed();
-        const backRow = new ActionRowBuilder()
-            .addComponents(
-                new ButtonBuilder()
-                    .setCustomId('back_to_main')
-                    .setLabel('🏠 返回主選單')
-                    .setStyle(ButtonStyle.Danger)
-            );
-        await interaction.editReply({ embeds: [infoEmbed], components: [backRow] });
-    }
-    else if (customId === 'back_to_main') {
-        await interaction.deferUpdate();
-        const mainEmbed = new EmbedBuilder()
-            .setTitle('🐾 寵物領養中心 🐾')
-            .setDescription('歡迎來到寵物領養中心！點擊下方按鈕查看可領養的寵物，給牠們一個溫暖的家。')
-            .setColor(0x00AE86)
-            .addFields(
-                { name: '📌 領養流程', value: '1️⃣ 點擊「查看寵物」按鈕\n2️⃣ 瀏覽可領養的毛孩\n3️⃣ 點擊「領養」按鈕完成領養', inline: false },
-                { name: '🏠 目前可領養數量', value: `${petDB.getAvailableCount()} 隻毛孩`, inline: true },
-                { name: '❤️ 已找到家庭', value: `${petDB.getAdoptedCount()} 隻毛孩`, inline: true }
-            )
-            .setFooter({ text: '請深思熟慮後再領養，給牠們一輩子的承諾' })
-            .setTimestamp();
-        
-        const row = new ActionRowBuilder()
-            .addComponents(
-                new ButtonBuilder()
-                    .setCustomId('view_pets')
-                    .setLabel('🐶 查看可領養寵物')
-                    .setStyle(ButtonStyle.Primary),
-                new ButtonBuilder()
-                    .setCustomId('adoption_info')
-                    .setLabel('📋 領養須知')
-                    .setStyle(ButtonStyle.Secondary)
-            );
-        await interaction.editReply({ embeds: [mainEmbed], components: [row] });
-    }
-    // 分頁按鈕處理
-    else if (customId.startsWith('petlist_prev_')) {
-        await interaction.deferUpdate();
-        const page = parseInt(customId.split('_')[2]);
-        const { embed, components } = await generatePetListEmbed(page - 1);
-        await interaction.editReply({ embeds: [embed], components });
-    }
-    else if (customId.startsWith('petlist_next_')) {
-        await interaction.deferUpdate();
-        const page = parseInt(customId.split('_')[2]);
-        const { embed, components } = await generatePetListEmbed(page + 1);
-        await interaction.editReply({ embeds: [embed], components });
-    }
-    // 領養按鈕處理
-    else if (customId.startsWith('adopt_')) {
-        const petId = customId.split('_')[1];
-        const pet = petDB.getPetById(petId);
-        const userId = interaction.user.id;
-        
-        if (!pet) {
-            await interaction.reply({ content: '❌ 該寵物不存在！', ephemeral: true });
-            return;
-        }
-        
-        if (pet.status === 'adopted') {
-            await interaction.reply({ content: '❌ 這隻寵物已經被領養了！', ephemeral: true });
-            return;
-        }
-        
-        // 檢查用戶是否已經領養過其他寵物
-        if (petDB.hasUserAdopted(userId)) {
-            const existingAdoption = petDB.getUserAdoptedPet(userId);
-            await interaction.reply({ 
-                content: `❌ 您已經領養了 ${existingAdoption.name}！每位用戶暫時只能領養一隻寵物。`, 
-                ephemeral: true 
-            });
-            return;
-        }
-        
-        // 執行領養
-        const success = petDB.adoptPet(petId, userId, pet);
-        
-        if (success) {
-            // 創建領養成功嵌入訊息
-            const successEmbed = new EmbedBuilder()
-                .setTitle('🎉 領養成功！ 🎉')
-                .setDescription(`恭喜您領養了 **${pet.name}**！`)
-                .setColor(0x00FF00)
-                .addFields(
-                    { name: '寵物資訊', value: `**品種：** ${pet.type}\n**年齡：** ${pet.age}\n**介紹：** ${pet.description}`, inline: false },
-                    { name: '💡 溫馨提醒', value: '請善待您的毛孩，定時帶牠看醫生、施打疫苗，並給予滿滿的愛！' }
-                )
-                .setThumbnail(pet.image)
-                .setFooter({ text: '如有任何問題，請聯繫管理員' });
-            
-            // 通知用戶領養成功
-            await interaction.reply({ embeds: [successEmbed], ephemeral: true });
-            
-            // 更新主選單訊息 (更新可領養數量)
-            const originalMessage = interaction.message;
-            if (originalMessage && originalMessage.embeds && originalMessage.embeds[0].title === '🐾 寵物領養中心 🐾') {
-                const updatedEmbed = EmbedBuilder.from(originalMessage.embeds[0])
-                    .spliceFields(1, 1, { 
-                        name: '🏠 目前可領養數量', 
-                        value: `${petDB.getAvailableCount()} 隻毛孩`, 
-                        inline: true 
-                    })
-                    .spliceFields(2, 1, {
-                        name: '❤️ 已找到家庭',
-                        value: `${petDB.getAdoptedCount()} 隻毛孩`,
-                        inline: true
-                    });
-                
-                await originalMessage.edit({ embeds: [updatedEmbed] });
-            }
-            
-            // 在頻道發送領養公告
-            const channel = interaction.channel;
-            const announcementEmbed = new EmbedBuilder()
-                .setTitle('🏡 新家庭誕生！')
-                .setDescription(`${interaction.user} 領養了 **${pet.name}**！\n祝福牠們未來幸福快樂！`)
-                .setColor(0xFFD700)
-                .setTimestamp();
-            await channel.send({ embeds: [announcementEmbed] });
-        } else {
-            await interaction.reply({ content: '❌ 領養失敗，請稍後再試！', ephemeral: true });
-        }
-    }
+    await handleButtonInteraction(interaction, petDB);
 });
 
 // 登入機器人
-client.login(process.env.DISCORD_BOT_TOKEN); // 請替換為您的Bot Token
+client.login(process.env.DISCORD_BOT_TOKEN);

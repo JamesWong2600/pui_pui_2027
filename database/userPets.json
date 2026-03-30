@@ -1,0 +1,22 @@
+{
+  "userPets": [
+    {
+      "userId": "222",
+      "petId": "user_pet_001",
+      "animalType": "dog",
+      "animalName": "狗狗",
+      "petName": "旺財",
+      "emoji": "🐕",
+      "adoptedAt": "2024-03-20T10:30:00Z",
+      "lastFedAt": "2024-03-20T10:30:00Z",
+      "happiness": 100,
+      "hunger": 0,
+      "level": 1,
+      "exp": 0
+    }
+  ],
+  "statistics": {
+    "totalAdoptions": 1,
+    "activePets": 1
+  }
+}

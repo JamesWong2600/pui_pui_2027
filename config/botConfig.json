@@ -1,0 +1,102 @@
+{
+  "bot": {
+    "name": "寵物領養機器人",
+    "version": "1.0.0"
+  },
+  "channels": {
+    "adoptionBoard": "1393601993376792587",
+    "logChannel": "",
+    "announcementChannel": ""
+  },
+  "pagination": {
+    "itemsPerPage": 2,
+    "maxButtonsPerRow": 5
+  },
+  "colors": {
+    "primary": 47878,
+    "warning": 16753920,
+    "success": 65280,
+    "announcement": 16766720,
+    "error": 16711680,
+    "info": 39321
+  },
+  "buttons": {
+    "ids": {
+      "viewPets": "view_pets",
+      "adoptionInfo": "adoption_info",
+      "backToMain": "back_to_main",
+      "adopt": "adopt_",
+      "petlistPrev": "petlist_prev_",
+      "petlistNext": "petlist_next_"
+    },
+    "labels": {
+      "viewPets": "🐶 查看可領養寵物",
+      "adoptionInfo": "📋 領養須知",
+      "backToMain": "🏠 返回主選單",
+      "prevPage": "◀ 上一頁",
+      "nextPage": "下一頁 ▶"
+    },
+    "styles": {
+      "primary": "Primary",
+      "secondary": "Secondary",
+      "success": "Success",
+      "danger": "Danger"
+    }
+  },
+  "embeds": {
+    "titles": {
+      "mainMenu": "🐾 寵物領養中心 🐾",
+      "petList": "🐕 可領養寵物列表 🐈",
+      "noPets": "😢 目前沒有可領養的寵物",
+      "adoptionInfo": "📋 領養須知",
+      "adoptionSuccess": "🎉 領養成功！ 🎉",
+      "announcement": "🏡 新家庭誕生！"
+    },
+    "descriptions": {
+      "mainMenu": "歡迎來到寵物領養中心！點擊下方按鈕查看可領養的寵物，給牠們一個溫暖的家。",
+      "noPets": "目前沒有毛孩等待領養，請稍後再回來看看！",
+      "adoptionInfo": "感謝您願意給毛孩一個溫暖的家！請仔細閱讀以下事項：",
+      "adoptionReminder": "請善待您的毛孩，定時帶牠看醫生、施打疫苗，並給予滿滿的愛！"
+    },
+    "footers": {
+      "mainMenu": "請深思熟慮後再領養，給牠們一輩子的承諾",
+      "adoptionInfo": "領養代替購買，給牠們一個機會",
+      "adoptionSuccess": "如有任何問題，請聯繫管理員"
+    },
+    "fields": {
+      "adoptionProcess": {
+        "name": "📌 領養流程",
+        "value": "1️⃣ 點擊「查看寵物」按鈕\n2️⃣ 瀏覽可領養的毛孩\n3️⃣ 點擊「領養」按鈕完成領養"
+      },
+      "availableCount": {
+        "name": "🏠 目前可領養數量",
+        "value": "{count} 隻毛孩"
+      },
+      "adoptedCount": {
+        "name": "❤️ 已找到家庭",
+        "value": "{count} 隻毛孩"
+      }
+    }
+  },
+  "messages": {
+    "errors": {
+      "petNotFound": "❌ 該寵物不存在！",
+      "alreadyAdopted": "❌ 這隻寵物已經被領養了！",
+      "alreadyHavePet": "❌ 您已經領養了 {petName}！每位用戶暫時只能領養一隻寵物。",
+      "adoptionFailed": "❌ 領養失敗，請稍後再試！"
+    },
+    "success": {
+      "adoptionSuccess": "🎉 恭喜您領養了 **{petName}**！"
+    }
+  },
+  "thumbs": {
+    "mainMenu": "https://example.com/pet-logo.png",
+    "defaultPet": "https://example.com/default-pet.png"
+  },
+  "features": {
+    "enableAnnouncement": true,
+    "enableLogging": false,
+    "maxPetsPerUser": 1,
+    "requireAgeCheck": true
+  }
+}
